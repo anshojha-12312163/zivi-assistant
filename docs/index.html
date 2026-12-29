@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Zivi — Windows PC General AI Agent</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --green: #10b981;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .container { max-width: 980px; margin: 0 auto; padding: 48px 24px; }
+    header { text-align: center; margin-bottom: 48px; }
+    .badge {
+      display: inline-block;
+      background: rgba(59, 130, 246, 0.15);
+      color: #93c5fd;
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 14px;
+    }
+    h1 { font-size: 42px; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 12px; }
+    .subtitle { color: var(--muted); font-size: 18px; max-width: 680px; margin: 0 auto 28px; }
+    .btn-download {
+      display: inline-block;
+      background: var(--accent);
+      color: #fff;
+      text-decoration: none;
+      padding: 14px 28px;
+      border-radius: 12px;
+      font-size: 16px;
+      font-weight: 700;
+      transition: background 0.15s ease;
+    }
+    .btn-download:hover { background: var(--accent-hover); }
+    .sub-link { display: block; margin-top: 10px; color: var(--muted); font-size: 13px; }
+    .sub-link a { color: #93c5fd; }
+    h2 { font-size: 24px; margin: 40px 0 16px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+    }
+    .card h3 { font-size: 17px; margin-bottom: 8px; color: #fff; }
+    .card p { color: var(--muted); font-size: 14px; }
+    .screenshots {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 20px;
+    }
+    .shot {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      text-align: center;
+    }
+    .shot img {
+      width: 100%;
+      height: auto;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    .shot figcaption { margin-top: 8px; font-size: 13px; color: var(--muted); }
+    ol.steps { padding-left: 20px; color: var(--muted); }
+    ol.steps li { margin-bottom: 10px; }
+    ol.steps strong { color: var(--text); }
+    .privacy {
+      background: rgba(16, 185, 129, 0.08);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      border-radius: 14px;
+      padding: 20px;
+      margin-top: 32px;
+    }
+    .privacy h3 { color: #6ee7b7; margin-bottom: 8px; }
+    .privacy ul { padding-left: 20px; color: var(--muted); font-size: 14px; }
+    footer { text-align: center; margin-top: 48px; color: var(--muted); font-size: 13px; }
+    code { background: #0b1220; padding: 2px 6px; border-radius: 6px; font-size: 13px; color: #e2e8f0; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="badge">Windows 10 / 11 Desktop App</div>
+      <h1>Zivi AI — Windows PC Agent</h1>
+      <p class="subtitle">
+        Control your Windows PC by voice or text in <strong>English, Hindi, Hinglish, or Punjabi</strong>.
+        Fast local commands run instantly, and multi-step tasks use Windows UI Automation first with human-in-the-loop approval.
+      </p>
+      <a class="btn-download" href="https://github.com/anshojha-12312163/zivi-assistant/releases/latest">
+        Download ZiviSetup.exe (Latest Release)
+      </a>
+      <span class="sub-link">
+        Includes Start Menu &amp; Desktop shortcuts + Uninstaller &middot;
+        <a href="https://github.com/anshojha-12312163/zivi-assistant">View Source on GitHub</a>
+      </span>
+    </header>
+
+    <section>
+      <h2>Features That Really Work</h2>
+      <div class="grid">
+        <div class="card">
+          <h3>Fast Local Voice &amp; Open</h3>
+          <p>Open apps (Chrome, Notepad, VS Code, Calculator, Explorer), folders, or websites and adjust volume/media locally without waiting on AI.</p>
+        </div>
+        <div class="card">
+          <h3>Windows UI Automation First</h3>
+          <p>Uses <code>pywinauto</code> (Windows UIA) to find buttons and text boxes, switch or close windows, click, type, scroll, and press shortcuts—falling back to Gemini Vision screenshots only when UIA fails.</p>
+        </div>
+        <div class="card">
+          <h3>Plan &rarr; Step &rarr; Verify Loop</h3>
+          <p>Plans multi-step PC tasks, runs safe steps automatically, retries once via an alternative method on failure, and never claims success without checking.</p>
+        </div>
+        <div class="card">
+          <h3>Human-in-the-Loop Safety</h3>
+          <p>Pauses and asks <strong>once</strong> before sending, posting, submitting, deleting, overwriting, installing, or changing settings. Blocks payments, passwords, OTPs, and arbitrary shell commands.</p>
+        </div>
+        <div class="card">
+          <h3>File &amp; Browser Tools</h3>
+          <p>Search, create, move, and rename files inside safe user folders (Desktop, Documents, Downloads, Pictures), plus browser search and tab navigation.</p>
+        </div>
+        <div class="card">
+          <h3>Always-Available STOP</h3>
+          <p>Top-bar <strong>STOP (Esc)</strong> button, 15-step limit, mouse-corner failsafe, and local timestamped logs in <code>%APPDATA%\Zivi\logs</code>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Screenshots</h2>
+      <div class="screenshots">
+        <figure class="shot">
+          <img src="screenshots/zivi-home.png" alt="Zivi Main Dashboard" />
+          <figcaption>Zivi Main Window — Voice/Text Command Bar, Quick Chips, Approval Preview &amp; Activity Log</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="screenshots/zivi-first-run.png" alt="Zivi First-Run Gemini API Key Setup" />
+          <figcaption>First-Run Setup — Enter your own Gemini API key (stored in Windows Credential Manager)</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section>
+      <h2>Setup Steps</h2>
+      <ol class="steps">
+        <li><strong>Download &amp; Install:</strong> Download <code>ZiviSetup.exe</code> from the Latest Release button above and run the installer.</li>
+        <li><strong>Launch Zivi:</strong> Open Zivi from your Start Menu or Desktop shortcut.</li>
+        <li><strong>Enter Your Gemini API Key:</strong> On first launch, paste your personal Google Gemini API key (free tier available from Google AI Studio).</li>
+        <li><strong>Start Commanding:</strong> Click <em>Tap to Speak</em> or type a command like <code>open chrome</code>, <code>volume up</code>, or <code>create notes.txt in Documents</code>.</li>
+      </ol>
+    </section>
+
+    <section class="privacy">
+      <h3>Privacy &amp; Security</h3>
+      <ul>
+        <li><strong>Your Key Stays Yours:</strong> Your Gemini API key is stored locally in <strong>Windows Credential Manager</strong> (<code>keyring</code>) and is never bundled in the installer or uploaded to any third-party server.</li>
+        <li><strong>Local User Data:</strong> Logs, drafts, and local settings are saved only in <code>%APPDATA%\Zivi</code> on your PC.</li>
+        <li><strong>Zero Telemetry:</strong> Local open-by-voice and volume/media commands send nothing to the cloud.</li>
+      </ul>
+    </section>
+
+    <footer>
+      Zivi Windows Desktop Assistant &middot; Open Source on GitHub
+    </footer>
+  </div>
+</body>
+</html>

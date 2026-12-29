@@ -6,7 +6,7 @@ from src.ui import ZiviApp
 
 def main() -> None:
     root = ctk.CTk()
-    ZiviApp(root)
+    ZiviApp(root, prompt_api_key_if_missing=True)
     root.mainloop()
 
 

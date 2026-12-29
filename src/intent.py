@@ -18,6 +18,8 @@ ActionType = Literal[
     "whatsapp_send",
     "email_check",
     "job_match",
+    "job_auto_apply",
+    "git_auto_commit",
     "screen_control",
     "general_agent",
     "clarify",
@@ -53,6 +55,8 @@ Supported actions:
 - whatsapp_send: Prepare WhatsApp message to ONE specific person (auto-opens chat, asks final approval before sending). Needs both 'recipient' and 'message'.
 - email_check: Read recent Gmail emails, sort into job/important/other, and save reply drafts locally (safe, never sends).
 - job_match: Compare job alerts with the user's PDF resume and save an honest cover letter draft (safe, user applies themselves).
+- job_auto_apply: Check Gmail for job emails, score against resume PDF, draft cover letter, queue for approval, and notify user before applying.
+- git_auto_commit: Inspect current project git changes, summarize what changed, and ask 1 approval before committing/pushing.
 - general_agent: Any general Windows PC task (open/close/switch apps, click, type, shortcuts, scroll, browser navigation, search/create/move/rename/delete files, volume/media, or multi-step desktop workflows). Needs 'goal'.
 - screen_control: Automate a purely visual screen task when explicitly requested. Needs 'goal'.
 - clarify: Use this if recipient, file, target, or message is missing or unclear. Never guess! Ask in 'clarification_question' using the user's language.

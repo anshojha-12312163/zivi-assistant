@@ -531,3 +531,23 @@ def tool_volume_media(action: str, steps: int = 2, gui: Any = pyautogui) -> Tool
         verified=True,
         details={"action": action, "key": key_name, "repeat": repeat},
     )
+
+
+def tool_youtube_play(
+    query: str,
+    open_url_fn: Callable[[str], Any] = webbrowser.open,
+) -> ToolResult:
+    """Open YouTube and search for a song/video immediately."""
+    clean = query.strip()
+    if not clean:
+        open_url_fn("https://www.youtube.com")
+        return ToolResult(ok=True, output="Opened YouTube.", verified=True, details={"url": "https://www.youtube.com"})
+
+    url = f"https://www.youtube.com/results?search_query={urllib.parse.quote_plus(clean)}"
+    open_url_fn(url)
+    return ToolResult(
+        ok=True,
+        output=f"Opened YouTube search for '{clean}'.",
+        verified=True,
+        details={"url": url, "query": clean},
+    )

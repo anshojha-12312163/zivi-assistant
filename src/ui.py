@@ -11,8 +11,19 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import customtkinter as ctk
 
 from src.agent import AgentStep, execute_agent_step, run_general_agent
-from src.config import LOGS_DIR, MAX_SCREEN_STEPS, ensure_local_dirs, sanitize_error
+from src.approval_queue import add_pending_action
+from src.config import (
+    LOGS_DIR,
+    MAX_SCREEN_STEPS,
+    USER_DATA_DIR,
+    delete_gemini_api_key,
+    ensure_local_dirs,
+    has_gemini_api_key,
+    sanitize_error,
+    save_gemini_api_key,
+)
 from src.context import ConversationContext, resolve_follow_up
+from src.dev_helper import commit_and_push_changes, inspect_git_changes
 from src.email_helper import classify_and_draft_email, fetch_recent_emails, save_draft_to_file
 from src.intent import (
     CommandIntent,
@@ -23,7 +34,8 @@ from src.intent import (
 )
 from src.job_helper import match_job_with_resume, read_resume_pdf, save_cover_letter
 from src.launcher import is_open_command, open_targets_locally
-from src.router import route_command_locally, run_fast_media
+from src.notifier import notify_user, speak_text
+from src.router import route_command_locally, run_fast_media, run_fast_youtube
 from src.screen_control import (
     ScreenStep,
     decide_next_screen_step,
@@ -60,6 +72,7 @@ class ZiviApp:
         screen_exec_fn: Callable[..., str] = execute_screen_step,
         agent_run_fn: Callable[..., Any] = run_general_agent,
         agent_exec_fn: Callable[..., Any] = execute_agent_step,
+        prompt_api_key_if_missing: bool = False,
     ) -> None:
         self.root = root
         self.root.title("Zivi — Windows Voice Assistant")
@@ -90,6 +103,8 @@ class ZiviApp:
         self.pending_final_action: Optional[Tuple[str, Dict[str, Any]]] = None
         self.is_busy = False
         self.wake_word_var = ctk.BooleanVar(value=False)  # Off by default
+        self.hands_free_var = ctk.BooleanVar(value=False)  # Continuous auto-listen
+        self.tts_var = ctk.BooleanVar(value=True)  # Speak replies aloud
         self.theme_var = ctk.StringVar(value="dark")
         self.lang_var = ctk.StringVar(value="English (India)")
 
@@ -104,7 +119,9 @@ class ZiviApp:
         self._build_layout()
         self.root.bind_all("<Escape>", lambda _e: self.trigger_stop())
         self._poll_ui_queue()
-        self.log("Zivi ready. Speak with Mic or type a command.")
+        self.log(f"Zivi ready (Data folder: {USER_DATA_DIR}). Speak with Mic or type a command.")
+        if prompt_api_key_if_missing and not has_gemini_api_key():
+            self.root.after(200, self.open_api_key_setup_dialog)
 
     def _build_layout(self) -> None:
         """Build Sidebar + Top Bar (with always-visible STOP) + Tab Pages."""
@@ -445,7 +462,39 @@ class ZiviApp:
             page,
             text="Enable 'Hey Zivi' Wake Word (off by default)",
             variable=self.wake_word_var,
+        ).pack(anchor="w", padx=18, pady=(4, 8))
+
+        ctk.CTkSwitch(
+            page,
+            text="Hands-Free Auto-Listen (keeps listening after each command)",
+            variable=self.hands_free_var,
+        ).pack(anchor="w", padx=18, pady=(4, 8))
+
+        ctk.CTkSwitch(
+            page,
+            text="Speak Replies & Notifications Aloud (TTS)",
+            variable=self.tts_var,
         ).pack(anchor="w", padx=18, pady=(4, 14))
+
+        key_row = ctk.CTkFrame(page, fg_color="transparent")
+        key_row.pack(fill="x", padx=18, pady=(0, 12))
+        ctk.CTkButton(
+            key_row,
+            text="Set / Update Gemini API Key",
+            command=self.open_api_key_setup_dialog,
+        ).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(
+            key_row,
+            text="Clear Stored Key",
+            fg_color="gray40",
+            command=self._clear_stored_api_key,
+        ).pack(side="left")
+
+        ctk.CTkLabel(
+            page,
+            text=f"User data folder: {USER_DATA_DIR}",
+            text_color=("gray30", "gray70"),
+        ).pack(anchor="w", padx=18, pady=(0, 10))
 
         ctk.CTkLabel(
             page,
@@ -554,6 +603,11 @@ class ZiviApp:
         self.approve_btn.configure(state="normal")
         self.cancel_btn.configure(state="normal")
         self.status_var.set("Waiting for Approval")
+        notify_user(
+            title="Zivi — Approval Needed",
+            message=lines[0] if lines else "Please confirm final action.",
+            speak=self.tts_var.get(),
+        )
         self._show_approval_popup(formatted)
 
     def _show_approval_popup(self, details: str) -> None:
@@ -582,6 +636,65 @@ class ZiviApp:
         ctk.CTkButton(
             row, text="Cancel", fg_color="gray40", command=self.cancel_plan
         ).pack(side="left", padx=8)
+
+    def _clear_stored_api_key(self) -> None:
+        delete_gemini_api_key()
+        self.log("Removed Gemini API key from Windows Credential Manager.")
+
+    def open_api_key_setup_dialog(self) -> None:
+        """First-run / Settings dialog to save the user's Gemini API key in Windows Credential Manager."""
+        win = ctk.CTkToplevel(self.root)
+        win.title("Welcome to Zivi — Gemini API Key Setup")
+        win.geometry("480x270")
+        win.attributes("-topmost", True)
+        win.grab_set()
+
+        ctk.CTkLabel(
+            win,
+            text="Welcome to Zivi",
+            font=ctk.CTkFont(size=20, weight="bold"),
+        ).pack(pady=(18, 4))
+        ctk.CTkLabel(
+            win,
+            text=(
+                "Enter your personal Google Gemini API key.\n"
+                "It is stored locally in Windows Credential Manager (never uploaded or shared)."
+            ),
+            wraplength=430,
+            justify="center",
+        ).pack(pady=(0, 12), padx=18)
+
+        key_var = ctk.StringVar()
+        entry = ctk.CTkEntry(
+            win,
+            textvariable=key_var,
+            placeholder_text="AIza...",
+            show="*",
+            width=400,
+            height=38,
+        )
+        entry.pack(pady=(0, 6))
+        entry.focus_set()
+
+        err_var = ctk.StringVar(value="")
+        ctk.CTkLabel(win, textvariable=err_var, text_color="#EF4444").pack(pady=(0, 6))
+
+        def _save() -> None:
+            try:
+                save_gemini_api_key(key_var.get())
+                self.log("Gemini API key saved securely to Windows Credential Manager.")
+                win.destroy()
+            except Exception as exc:
+                err_var.set(str(exc))
+
+        row = ctk.CTkFrame(win, fg_color="transparent")
+        row.pack(pady=(4, 14))
+        ctk.CTkButton(row, text="Save Key", fg_color="#10B981", hover_color="#059669", command=_save).pack(
+            side="left", padx=8
+        )
+        ctk.CTkButton(row, text="Later (Local Open Only)", fg_color="gray40", command=win.destroy).pack(
+            side="left", padx=8
+        )
 
     def _run_quick_chip(self, cmd_text: str) -> None:
         self.command_var.set(cmd_text)
@@ -630,8 +743,22 @@ class ZiviApp:
             self.log(clarify_q)
             return
 
-        # Fast direct local routing (volume/media or open-by-voice) before Gemini
+        # Fast direct local routing (YouTube, volume/media, or open-by-voice) before Gemini
         route = route_command_locally(resolved_cmd)
+        if route.route == "fast_youtube" and route.query:
+            try:
+                res = run_fast_youtube(route.query)
+                self.context.last_app = "youtube"
+                self.context.last_url = res.details.get("url")
+                self.context.record_turn(resolved_cmd, res.output)
+                self._update_context_label()
+                self.log(res.output)
+                speak_text(res.output, enabled=self.tts_var.get())
+                self.status_var.set("Done" if res.ok else "Error")
+            except Exception as exc:
+                self._on_error(str(exc))
+            return
+
         if route.route == "fast_media" and route.media_action:
             try:
                 res = run_fast_media(route.media_action)
@@ -749,6 +876,58 @@ class ZiviApp:
                     )
                 )
                 self._ui_call(lambda: self._finish_run("Done"))
+
+            elif intent.action == "job_auto_apply":
+                emails = fetch_recent_emails(limit=5)
+                resume_text = read_resume_pdf()
+                prepared = 0
+                last_summary = ""
+                for item in emails:
+                    if self.stop_event.is_set():
+                        break
+                    analyzed = classify_and_draft_email(item)
+                    if analyzed.category == "job":
+                        match_res = match_job_with_resume(f"{analyzed.subject}\n{analyzed.summary}", resume_text)
+                        cl_path = save_cover_letter(match_res)
+                        add_pending_action(
+                            action_type="job_apply",
+                            summary=f"{match_res.job_title} ({match_res.match_score}/100)",
+                            payload={"sender": item.sender, "cover_letter": str(cl_path)},
+                        )
+                        prepared += 1
+                        last_summary = f"{match_res.job_title} ({match_res.match_score}/100) -> {cl_path.name}"
+                        self._ui_call(lambda s=last_summary: self.log(f"Prepared job application: {s}"))
+                if prepared > 0:
+                    self._ui_call(
+                        lambda n=prepared, s=last_summary: self.set_final_approval(
+                            lines=[
+                                f"Prepared {n} Job Application(s) from Gmail",
+                                f"Latest: {s}",
+                                "Approve to mark queued application ready to submit.",
+                            ],
+                            action_kind="job_auto_apply",
+                            payload={"count": prepared, "summary": s},
+                        )
+                    )
+                else:
+                    self._ui_call(lambda: self.log("No new job emails found in recent inbox."))
+                    self._ui_call(lambda: self._finish_run("Done"))
+
+            elif intent.action == "git_auto_commit":
+                summary = inspect_git_changes()
+                goal_lower = (intent.goal or "").lower()
+                wants_push = "push" in goal_lower
+                self._ui_call(
+                    lambda s=summary, p=wants_push: self.set_final_approval(
+                        lines=[
+                            f"Git {'Commit & Push' if p else 'Commit'} on branch '{s.branch}'",
+                            f"Changed ({len(s.changed_files)}): {', '.join(s.changed_files[:6])}",
+                            f"Message: {s.suggested_message}",
+                        ],
+                        action_kind="git_commit",
+                        payload={"message": s.suggested_message, "push": p},
+                    )
+                )
 
             elif intent.action == "screen_control":
                 self._run_safe_screen_loop(intent.goal or "Complete task")
@@ -930,6 +1109,21 @@ class ZiviApp:
                     res = self.agent_exec_fn(agent_step, approved=True, stop_event=self.stop_event)
                     self._ui_call(lambda r=res: self.log(f"Executed: {r.output}"))
                     self._ui_call(lambda: self._finish_run("Done"))
+                elif kind == "git_commit":
+                    res = commit_and_push_changes(
+                        commit_message=payload["message"],
+                        approved=True,
+                        push=bool(payload.get("push")),
+                    )
+                    self._ui_call(lambda r=res: self.log(r))
+                    self._ui_call(lambda: self._finish_run("Done"))
+                elif kind == "job_auto_apply":
+                    self._ui_call(
+                        lambda: self.log(
+                            f"Approved {payload.get('count', 1)} job application(s). Saved in Approval Queue."
+                        )
+                    )
+                    self._ui_call(lambda: self._finish_run("Done"))
             except Exception as exc:
                 self._ui_call(lambda m=f"Error: {exc}": self._on_error(m))
 
@@ -1015,6 +1209,12 @@ class ZiviApp:
 
         self.command_var.set(clean_cmd)
         self.handle_command()
+        if self.hands_free_var.get() and not self.stop_event.is_set():
+            self.root.after(1500, self._schedule_hands_free_listen)
+
+    def _schedule_hands_free_listen(self) -> None:
+        if self.hands_free_var.get() and not self.stop_event.is_set() and not self.is_busy:
+            self.handle_mic()
 
     def _on_voice_error(self, error_msg: str) -> None:
         self.is_busy = False
