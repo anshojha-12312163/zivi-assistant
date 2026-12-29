@@ -1,0 +1,21 @@
+# Secrets & local config
+.env
+*.env
+
+# Personal data
+data/contacts.json
+data/resume*.pdf
+*.pdf
+data/drafts/
+data/queue.json
+
+# Logs
+logs/
+*.log
+
+# Python / Virtualenv / Tests
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
