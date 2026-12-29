@@ -35,7 +35,9 @@ jobs:
       - name: Build ZiviSetup.exe with Inno Setup
         shell: pwsh
         run: |
-          iscc installer/ZiviSetup.iss
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1)
+          if (-not $iscc) { $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" }
+          & $iscc installer/ZiviSetup.iss
 
       - name: Upload ZiviSetup.exe artifact
         uses: actions/upload-artifact@v4
