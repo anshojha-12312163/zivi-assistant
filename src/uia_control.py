@@ -227,7 +227,7 @@ def uia_find_and_type(
     win = _find_window(desktop, window_title)
 
     ctrl = None
-    for ctype in (None, "Edit", "Document"):
+    for ctype in ("Edit", "ComboBox", "Document"):
         try:
             ctrl = _match_control(win, element_name, control_type=ctype)
             break

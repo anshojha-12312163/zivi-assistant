@@ -1,10 +1,11 @@
 """Configuration, %APPDATA%\\Zivi storage, Windows Credential Manager (keyring), and safety constants."""
 
+import json
 import os
 from pathlib import Path
 import re
 import sys
-from typing import Any, Optional
+from typing import Any, Dict, Optional
 from dotenv import load_dotenv
 
 try:
@@ -25,6 +26,7 @@ DRAFTS_DIR = DATA_DIR / "drafts"
 SCREENSHOTS_DIR = DATA_DIR / "screenshots"
 LOGS_DIR = USER_DATA_DIR / "logs"
 JOBS_CSV_PATH = DATA_DIR / "jobs.csv"
+SETTINGS_PATH = DATA_DIR / "settings.json"
 
 # Windows Credential Manager identifiers
 KEYRING_SERVICE = "ZiviAssistant"
@@ -106,6 +108,24 @@ def ensure_local_dirs() -> None:
     DRAFTS_DIR.mkdir(parents=True, exist_ok=True)
     SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
     LOGS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def load_user_settings(path: Path = SETTINGS_PATH) -> Dict[str, Any]:
+    """Load persisted UI settings from %APPDATA%\\Zivi\\data\\settings.json."""
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_user_settings(settings: Dict[str, Any], path: Path = SETTINGS_PATH) -> None:
+    """Save UI settings to %APPDATA%\\Zivi\\data\\settings.json."""
+    ensure_local_dirs()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(settings, indent=2), encoding="utf-8")
 
 
 def sanitize_error(message: str) -> str:

@@ -3,8 +3,10 @@
 import subprocess
 import pytest
 
+from src.config import load_user_settings, save_user_settings
+from src.context import ConversationContext
 from src.dev_helper import DevHelperError, commit_and_push_changes, inspect_git_changes
-from src.pc_tools import tool_youtube_play
+from src.pc_tools import tool_youtube_inpage_search, tool_youtube_play
 from src.router import route_command_locally
 
 
@@ -44,3 +46,20 @@ def test_inspect_git_changes_and_commit_in_temp_repo(tmp_path):
 
     res = commit_and_push_changes(summary.suggested_message, approved=True, push=False, repo_dir=tmp_path)
     assert "Committed locally" in res
+
+
+def test_systematic_youtube_followup_search_and_play_same_page():
+    ctx = ConversationContext(last_app="youtube")
+    d_search = route_command_locally("search pawan singh", context=ctx)
+    assert d_search.route == "fast_youtube_inpage_search"
+    assert d_search.query == "pawan singh"
+
+    d_play = route_command_locally("yeh song play kro", context=ctx)
+    assert d_play.route == "fast_youtube_play_result"
+
+
+def test_user_settings_persist_always_on_voice(tmp_path):
+    cfg_path = tmp_path / "settings.json"
+    save_user_settings({"hands_free": True, "tts": True}, path=cfg_path)
+    loaded = load_user_settings(path=cfg_path)
+    assert loaded == {"hands_free": True, "tts": True}

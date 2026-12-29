@@ -3,6 +3,7 @@
 from datetime import datetime
 import json
 import queue
+import re
 import threading
 import time
 import tkinter as tk
@@ -19,8 +20,10 @@ from src.config import (
     delete_gemini_api_key,
     ensure_local_dirs,
     has_gemini_api_key,
+    load_user_settings,
     sanitize_error,
     save_gemini_api_key,
+    save_user_settings,
 )
 from src.context import ConversationContext, resolve_follow_up
 from src.dev_helper import commit_and_push_changes, inspect_git_changes
@@ -35,7 +38,13 @@ from src.intent import (
 from src.job_helper import match_job_with_resume, read_resume_pdf, save_cover_letter
 from src.launcher import is_open_command, open_targets_locally
 from src.notifier import notify_user, speak_text
-from src.router import route_command_locally, run_fast_media, run_fast_youtube
+from src.router import (
+    route_command_locally,
+    run_fast_media,
+    run_fast_youtube,
+    run_fast_youtube_inpage_search,
+    run_fast_youtube_play_result,
+)
 from src.screen_control import (
     ScreenStep,
     decide_next_screen_step,
@@ -50,6 +59,11 @@ from src.voice import (
     record_and_transcribe,
 )
 from src.whatsapp import CONTACTS_PATH, confirm_send_whatsapp, load_contacts, prepare_whatsapp_chat
+
+_VOICE_STOP_RE = re.compile(
+    r"^(?:stop|stop\s*listening|stop\s*zivi|ruko|band\s*karo|bas\s*karo|chup\s*ho\s*jao)$",
+    re.IGNORECASE,
+)
 
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
@@ -73,6 +87,7 @@ class ZiviApp:
         agent_run_fn: Callable[..., Any] = run_general_agent,
         agent_exec_fn: Callable[..., Any] = execute_agent_step,
         prompt_api_key_if_missing: bool = False,
+        auto_listen_default: bool = False,
     ) -> None:
         self.root = root
         self.root.title("Zivi — Windows Voice Assistant")
@@ -101,10 +116,13 @@ class ZiviApp:
         self.pending_plan: List[str] = []
         self.current_intent: Optional[CommandIntent] = None
         self.pending_final_action: Optional[Tuple[str, Dict[str, Any]]] = None
+        saved_cfg = load_user_settings() if auto_listen_default else {}
         self.is_busy = False
         self.wake_word_var = ctk.BooleanVar(value=False)  # Off by default
-        self.hands_free_var = ctk.BooleanVar(value=False)  # Continuous auto-listen
-        self.tts_var = ctk.BooleanVar(value=True)  # Speak replies aloud
+        self.hands_free_var = ctk.BooleanVar(
+            value=bool(saved_cfg.get("hands_free", auto_listen_default))
+        )
+        self.tts_var = ctk.BooleanVar(value=bool(saved_cfg.get("tts", True)))
         self.theme_var = ctk.StringVar(value="dark")
         self.lang_var = ctk.StringVar(value="English (India)")
 
@@ -122,6 +140,8 @@ class ZiviApp:
         self.log(f"Zivi ready (Data folder: {USER_DATA_DIR}). Speak with Mic or type a command.")
         if prompt_api_key_if_missing and not has_gemini_api_key():
             self.root.after(200, self.open_api_key_setup_dialog)
+        elif auto_listen_default and self.hands_free_var.get():
+            self.root.after(900, self._schedule_hands_free_listen)
 
     def _build_layout(self) -> None:
         """Build Sidebar + Top Bar (with always-visible STOP) + Tab Pages."""
@@ -245,8 +265,11 @@ class ZiviApp:
         )
         mic_card.pack(fill="x", pady=(0, 10))
 
+        mic_top = ctk.CTkFrame(mic_card, fg_color="transparent")
+        mic_top.pack(pady=(14, 8))
+
         self.mic_btn = ctk.CTkButton(
-            mic_card,
+            mic_top,
             text="Tap to Speak",
             width=190,
             height=50,
@@ -256,7 +279,16 @@ class ZiviApp:
             font=ctk.CTkFont(size=15, weight="bold"),
             command=self.handle_mic,
         )
-        self.mic_btn.pack(pady=(14, 8))
+        self.mic_btn.pack(side="left", padx=(0, 14))
+
+        self.always_on_switch = ctk.CTkSwitch(
+            mic_top,
+            text="Always-On Voice",
+            variable=self.hands_free_var,
+            command=self._on_toggle_always_on_voice,
+            font=ctk.CTkFont(size=12, weight="bold"),
+        )
+        self.always_on_switch.pack(side="left")
 
         self.transcript_var = ctk.StringVar(value="Speak or type any Windows task...")
         ctk.CTkLabel(
@@ -712,6 +744,12 @@ class ZiviApp:
             self.log("Please speak or type a command first.")
             return
 
+        # Voice/text immediate STOP (also turns off Always-On Voice)
+        if _VOICE_STOP_RE.match(cmd):
+            self.hands_free_var.set(False)
+            self.trigger_stop()
+            return
+
         # Voice/text approval or cancel when a final action is waiting
         if self.pending_final_action is not None:
             if is_approval_phrase(cmd):
@@ -744,7 +782,38 @@ class ZiviApp:
             return
 
         # Fast direct local routing (YouTube, volume/media, or open-by-voice) before Gemini
-        route = route_command_locally(resolved_cmd)
+        route = route_command_locally(resolved_cmd, context=self.context)
+        if route.route == "fast_youtube_play_result":
+            res = run_fast_youtube_play_result(index=route.index)
+            if res.ok:
+                self.context.last_app = "youtube"
+                self.context.record_turn(resolved_cmd, res.output)
+                self._update_context_label()
+                self.log(res.output)
+                speak_text(res.output, enabled=self.tts_var.get())
+                self.status_var.set("Done")
+                return
+            # Fallback to Vision if UIA couldn't locate video link on the YouTube page
+            self.run_btn.configure(state="disabled")
+            self.status_var.set("Playing video on YouTube...")
+            threading.Thread(
+                target=lambda idx=route.index: self._run_safe_screen_loop(
+                    f"Click and play video #{idx} on the open YouTube page"
+                ),
+                daemon=True,
+            ).start()
+            return
+
+        if route.route == "fast_youtube_inpage_search" and route.query:
+            res = run_fast_youtube_inpage_search(route.query)
+            self.context.last_app = "youtube"
+            self.context.record_turn(resolved_cmd, res.output)
+            self._update_context_label()
+            self.log(res.output)
+            speak_text(res.output, enabled=self.tts_var.get())
+            self.status_var.set("Done" if res.ok else "Error")
+            return
+
         if route.route == "fast_youtube" and route.query:
             try:
                 res = run_fast_youtube(route.query)
@@ -1212,6 +1281,16 @@ class ZiviApp:
         if self.hands_free_var.get() and not self.stop_event.is_set():
             self.root.after(1500, self._schedule_hands_free_listen)
 
+    def _on_toggle_always_on_voice(self) -> None:
+        enabled = bool(self.hands_free_var.get())
+        save_user_settings({"hands_free": enabled, "tts": bool(self.tts_var.get())})
+        if enabled:
+            self.stop_event.clear()
+            self.log("Always-On Voice enabled.")
+            self._schedule_hands_free_listen()
+        else:
+            self.log("Always-On Voice turned off.")
+
     def _schedule_hands_free_listen(self) -> None:
         if self.hands_free_var.get() and not self.stop_event.is_set() and not self.is_busy:
             self.handle_mic()
@@ -1220,5 +1299,12 @@ class ZiviApp:
         self.is_busy = False
         self._stop_listening_animation()
         self.run_btn.configure(state="normal")
-        self.status_var.set("Error")
+        self.status_var.set("Ready" if self.hands_free_var.get() else "Error")
         self.log(error_msg)
+        # Keep Always-On Voice running across harmless silence/timeout
+        if (
+            self.hands_free_var.get()
+            and not self.stop_event.is_set()
+            and "Stopped" not in error_msg
+        ):
+            self.root.after(800, self._schedule_hands_free_listen)

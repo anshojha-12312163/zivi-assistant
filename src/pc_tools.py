@@ -551,3 +551,130 @@ def tool_youtube_play(
         verified=True,
         details={"url": url, "query": clean},
     )
+
+
+def tool_youtube_inpage_search(
+    query: str,
+    gui: Any = pyautogui,
+    open_url_fn: Callable[[str], Any] = webbrowser.open,
+) -> ToolResult:
+    """Search inside the already-open YouTube browser tab (same page, never a new tab if avoidable)."""
+    import time
+
+    clean = query.strip()
+    if not clean:
+        return ToolResult(ok=False, output="Search query cannot be empty.", verified=False)
+
+    # 1. Focus the open YouTube/browser window
+    focused_browser = False
+    for browser in ("YouTube", "Chrome", "Edge"):
+        try:
+            uia_switch_window(browser)
+            focused_browser = True
+            break
+        except UIAError:
+            continue
+
+    if not focused_browser:
+        return tool_youtube_play(clean, open_url_fn=open_url_fn)
+
+    # 2. Try YouTube's built-in '/' search shortcut on the active page
+    try:
+        time.sleep(0.2)
+        gui.press("/")
+        time.sleep(0.2)
+        gui.hotkey("ctrl", "a")
+        gui.press("backspace")
+        gui.write(clean, interval=0.02)
+        gui.press("enter")
+        time.sleep(1.2)
+        from src.uia_control import get_active_window_info
+
+        title = get_active_window_info().get("title", "").lower()
+        first_word = clean.split()[0].lower()
+        if first_word in title and "youtube" in title:
+            return ToolResult(
+                ok=True,
+                output=f"Searched '{clean}' in YouTube search bar.",
+                verified=True,
+                details={"query": clean, "method": "youtube_shortcut", "title": title},
+            )
+    except Exception:
+        pass
+
+    # 3. Reliable same-tab fallback: Ctrl+L -> navigate current tab to YouTube search URL
+    try:
+        url = f"https://www.youtube.com/results?search_query={urllib.parse.quote_plus(clean)}"
+        gui.hotkey("ctrl", "l")
+        time.sleep(0.15)
+        gui.write(url, interval=0.01)
+        gui.press("enter")
+        return ToolResult(
+            ok=True,
+            output=f"Searched '{clean}' on the open YouTube tab.",
+            verified=True,
+            used_fallback=True,
+            details={"url": url, "query": clean, "method": "same_tab_address"},
+        )
+    except Exception:
+        return tool_youtube_play(clean, open_url_fn=open_url_fn)
+
+
+_YT_NAV_SKIP = {
+    "youtube", "youtube home", "home", "shorts", "subscriptions", "you", "history",
+    "sign in", "skip navigation", "search", "trending", "music", "gaming",
+}
+
+
+def tool_youtube_play_result(
+    target_hint: Optional[str] = None,
+    index: int = 1,
+    gui: Any = pyautogui,
+) -> ToolResult:
+    """Select and play a song/video on the currently open YouTube search results page via UIA."""
+    for browser in ("YouTube", "Chrome", "Edge"):
+        try:
+            uia_switch_window(browser)
+            break
+        except UIAError:
+            continue
+
+    if target_hint:
+        try:
+            res = uia_find_and_click(element_name=target_hint, control_type="Hyperlink")
+            return ToolResult(
+                ok=True,
+                output=f"Playing '{res['element']}' on YouTube via UIA.",
+                verified=True,
+                details=res,
+            )
+        except UIAError:
+            pass
+
+    try:
+        from src.uia_control import list_ui_elements
+
+        candidates = [
+            el["name"]
+            for el in list_ui_elements(max_elements=80)
+            if el.get("control_type") == "Hyperlink"
+            and len(el.get("name", "")) > 10
+            and el.get("name", "").strip().lower() not in _YT_NAV_SKIP
+        ]
+        if candidates:
+            pick = candidates[min(max(index - 1, 0), len(candidates) - 1)]
+            res = uia_find_and_click(element_name=pick, control_type="Hyperlink")
+            return ToolResult(
+                ok=True,
+                output=f"Playing '{res['element']}' on YouTube via UIA.",
+                verified=True,
+                details=res,
+            )
+    except Exception:
+        pass
+
+    return ToolResult(
+        ok=False,
+        output="Could not locate the video link via UIA on YouTube.",
+        verified=False,
+    )

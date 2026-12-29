@@ -6,6 +6,7 @@ to the Gemini API to turn it into a structured intent.
 
 import json
 import re
+import time
 from typing import Any, List, Literal, Optional
 
 from google import genai
@@ -146,20 +147,32 @@ def parse_intent(command: str, client: Optional[Any] = None) -> CommandIntent:
             )
         client = genai.Client(api_key=api_key)
 
-    # 3. Call Gemini with structured JSON output
-    try:
-        response = client.models.generate_content(
-            model=GEMINI_MODEL,
-            contents=clean_cmd,
-            config=types.GenerateContentConfig(
-                system_instruction=SYSTEM_INSTRUCTION,
-                temperature=0.1,
-                response_mime_type="application/json",
-                response_schema=CommandIntent,
-            ),
-        )
-    except Exception as exc:
-        raise IntentError("Could not connect to Gemini right now. Check your internet and API key.") from exc
+    # 3. Call Gemini with structured JSON output (retry once on transient 503/overload)
+    response = None
+    last_exc: Optional[Exception] = None
+    for attempt in range(2):
+        try:
+            response = client.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=clean_cmd,
+                config=types.GenerateContentConfig(
+                    system_instruction=SYSTEM_INSTRUCTION,
+                    temperature=0.1,
+                    response_mime_type="application/json",
+                    response_schema=CommandIntent,
+                ),
+            )
+            break
+        except Exception as exc:
+            last_exc = exc
+            if attempt == 0 and ("503" in str(exc) or "UNAVAILABLE" in str(exc)):
+                time.sleep(0.8)
+                continue
+            raise IntentError(
+                "Gemini is temporarily busy or unreachable. Please try again in a moment."
+            ) from exc
+    if response is None and last_exc is not None:
+        raise IntentError("Could not connect to Gemini right now.") from last_exc
 
     raw_text = (getattr(response, "text", None) or "").strip()
     if not raw_text:
