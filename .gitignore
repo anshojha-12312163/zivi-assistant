@@ -7,15 +7,19 @@ data/contacts.json
 data/resume*.pdf
 *.pdf
 data/drafts/
+data/screenshots/
 data/queue.json
 
 # Logs
 logs/
 *.log
 
-# Python / Virtualenv / Tests
+# Python / Virtualenv / Tests / Builds
 .venv/
 venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+build/
+dist/
+*.spec

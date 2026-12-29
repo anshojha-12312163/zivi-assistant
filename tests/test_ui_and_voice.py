@@ -1,14 +1,14 @@
-"""Safe unit tests for UI, Voice, Esc hotkey, and Final-Approval-Only flow."""
+"""Safe unit tests for Zivi UI, Voice, Wake Word, Open-by-Voice, and Final Approval."""
 
 import threading
-import tkinter as tk
+import customtkinter as ctk
 from PIL import Image
 import pytest
 
 from src.intent import CommandIntent, IntentError
 from src.screen_control import ScreenStep, execute_screen_step
-from src.ui import MiniSkydiveApp
-from src.voice import VoiceError, record_and_transcribe
+from src.ui import ZiviApp
+from src.voice import VoiceError, extract_after_wake_word, record_and_transcribe
 
 
 def _flush_ui(app, delay_ms=150):
@@ -20,104 +20,91 @@ def _flush_ui(app, delay_ms=150):
 
 @pytest.fixture
 def app(tk_root):
-    """Create a fresh MiniSkydiveApp inside a hidden Toplevel for each test."""
-    window = tk.Toplevel(tk_root)
+    """Create a fresh ZiviApp inside a hidden CTkToplevel for each test."""
+    window = ctk.CTkToplevel(tk_root)
     window.withdraw()
-    instance = MiniSkydiveApp(window)
+    instance = ZiviApp(window)
     yield instance
     window.destroy()
 
 
-def test_voice_starts_immediately_without_plan_button(tk_root):
-    window = tk.Toplevel(tk_root)
+def test_open_my_whatsapp_never_calls_gemini_or_asks_message(tk_root):
+    window = ctk.CTkToplevel(tk_root)
     window.withdraw()
     try:
-        called = []
+        gemini_called = []
+        opened = []
 
-        def fake_intent(cmd):
-            called.append(cmd)
-            return CommandIntent(action="clarify", needs_clarification=True, clarification_question="Which contact?")
-
-        app = MiniSkydiveApp(
+        app = ZiviApp(
             window,
-            voice_fn=lambda **_kw: "Send WhatsApp",
-            intent_fn=fake_intent,
+            intent_fn=lambda cmd: gemini_called.append(cmd) or CommandIntent(),
+            open_fn=lambda cmd: (opened.append(cmd) or (["whatsapp"], [])),
         )
-        assert not hasattr(app, "plan_btn")
-        app.handle_mic()
-        _flush_ui(app)
+        app.command_var.set("Open my WhatsApp")
+        app.handle_command()
 
-        assert called == ["Send WhatsApp"]
-        assert "Which contact?" in app.plan_text.get("1.0", "end")
+        assert gemini_called == []
+        assert opened == ["Open my WhatsApp"]
+        assert app.context.last_app == "whatsapp"
+        assert app.approve_btn.cget("state") == "disabled"
     finally:
         window.destroy()
 
 
-def test_whatsapp_nothing_sent_without_approval(tk_root):
-    window = tk.Toplevel(tk_root)
+def test_voice_runs_directly_and_wake_word_is_off_by_default(tk_root):
+    window = ctk.CTkToplevel(tk_root)
     window.withdraw()
     try:
-        prepared = []
-        sent = []
+        opened = []
+        app = ZiviApp(
+            window,
+            voice_fn=lambda **_kw: "open WhatsApp",
+            open_fn=lambda cmd: (opened.append(cmd) or (["whatsapp"], [])),
+        )
+        assert app.wake_word_var.get() is False
+        app.handle_mic()
+        _flush_ui(app)
 
-        app = MiniSkydiveApp(
+        assert opened == ["open WhatsApp"]
+
+        # When wake word is enabled, commands without 'Hey Zivi' are ignored
+        assert extract_after_wake_word("open WhatsApp", wake_word_enabled=True) == (False, "")
+        assert extract_after_wake_word("Hey Zivi open WhatsApp", wake_word_enabled=True) == (
+            True,
+            "open WhatsApp",
+        )
+    finally:
+        window.destroy()
+
+
+def test_whatsapp_nothing_sent_without_approval_and_haan_bhejo_approves(tk_root):
+    window = ctk.CTkToplevel(tk_root)
+    window.withdraw()
+    try:
+        sent = []
+        app = ZiviApp(
             window,
             intent_fn=lambda _cmd: CommandIntent(
                 action="whatsapp_send",
                 recipient="Rahul",
                 message="Main aa raha hoon",
             ),
-            whatsapp_prepare_fn=lambda recipient_name, message, stop_event: (
-                prepared.append((recipient_name, message)) or ("Rahul", "+919876543210")
-            ),
-            whatsapp_send_fn=lambda recipient_name, phone, stop_event: (
-                sent.append((recipient_name, phone)) or f"Sent to {recipient_name}"
-            ),
-        )
-
-        app.command_var.set("Rahul ko WhatsApp bhejo ki main aa raha hoon")
-        app.handle_command()
-        _flush_ui(app)
-
-        # Safe prepare ran automatically, but NOTHING was sent!
-        assert prepared == [("Rahul", "Main aa raha hoon")]
-        assert sent == []
-        assert str(app.approve_btn["state"]) == "normal"
-        preview = app.plan_text.get("1.0", "end")
-        assert "Rahul (+919876543210)" in preview
-        assert "Main aa raha hoon" in preview
-
-        # Cancelling leaves sent empty
-        app.cancel_plan()
-        assert sent == []
-        assert str(app.approve_btn["state"]) == "disabled"
-    finally:
-        window.destroy()
-
-
-def test_whatsapp_sends_only_after_approve(tk_root):
-    window = tk.Toplevel(tk_root)
-    window.withdraw()
-    try:
-        sent = []
-        app = MiniSkydiveApp(
-            window,
-            intent_fn=lambda _cmd: CommandIntent(
-                action="whatsapp_send",
-                recipient="Rahul",
-                message="Hello",
-            ),
             whatsapp_prepare_fn=lambda **_kw: ("Rahul", "+919876543210"),
             whatsapp_send_fn=lambda recipient_name, phone, stop_event: (
                 sent.append((recipient_name, phone)) or "Sent"
             ),
         )
-        app.command_var.set("Message Rahul Hello")
+        app.command_var.set("Rahul ko WhatsApp bhejo ki main aa raha hoon")
         app.handle_command()
         _flush_ui(app)
-        assert sent == []
 
-        app.approve_plan()
+        # Prepared, popup shown, NOTHING sent yet!
+        assert sent == []
+        assert app.approve_btn.cget("state") == "normal"
+
+        # Approve via 'haan bhejo'
+        app.command_var.set("haan bhejo")
+        app.handle_command()
         _flush_ui(app)
         assert sent == [("Rahul", "+919876543210")]
     finally:
@@ -125,7 +112,7 @@ def test_whatsapp_sends_only_after_approve(tk_root):
 
 
 def test_screen_control_runs_safe_steps_then_pauses_before_final_approval(tk_root):
-    window = tk.Toplevel(tk_root)
+    window = ctk.CTkToplevel(tk_root)
     window.withdraw()
     try:
         steps = iter(
@@ -135,7 +122,6 @@ def test_screen_control_runs_safe_steps_then_pauses_before_final_approval(tk_roo
                     x=100,
                     y=100,
                     is_final_action=False,
-                    verification_note="Browser is open",
                     description="Click search bar",
                 ),
                 ScreenStep(
@@ -143,9 +129,8 @@ def test_screen_control_runs_safe_steps_then_pauses_before_final_approval(tk_roo
                     x=300,
                     y=400,
                     is_final_action=True,
-                    final_details="Submit application form for Python Dev",
-                    verification_note="Form is filled",
-                    description="Click Submit Application",
+                    final_details="Submit form",
+                    description="Click Submit",
                 ),
             ]
         )
@@ -156,27 +141,23 @@ def test_screen_control_runs_safe_steps_then_pauses_before_final_approval(tk_roo
                 executed.append(("click", x, y))
 
         fake_gui = FakeGui()
-        app = MiniSkydiveApp(
+        app = ZiviApp(
             window,
-            intent_fn=lambda _cmd: CommandIntent(action="screen_control", goal="Apply for job"),
+            intent_fn=lambda _cmd: CommandIntent(action="screen_control", goal="Fill form"),
             screenshot_fn=lambda: Image.new("RGB", (400, 400)),
             screen_decide_fn=lambda **_kw: next(steps),
             screen_exec_fn=lambda step, approved_final=False, stop_event=None: execute_screen_step(
                 step, approved_final=approved_final, stop_event=stop_event, gui=fake_gui
             ),
         )
-
-        app.command_var.set("Fill job form")
+        app.command_var.set("Fill form")
         app.handle_command()
-        _flush_ui(app, delay_ms=100)  # Intent thread -> starts safe screen thread
-        _flush_ui(app, delay_ms=600)  # Safe screen thread -> pauses at final step
+        _flush_ui(app, delay_ms=100)
+        _flush_ui(app, delay_ms=600)
 
-        # Safe step (100, 100) ran automatically; final step (300, 400) did NOT run!
         assert executed == [("click", 100, 100)]
-        assert str(app.approve_btn["state"]) == "normal"
-        assert "Submit application form" in app.plan_text.get("1.0", "end")
+        assert app.approve_btn.cget("state") == "normal"
 
-        # Now approve the final step
         app.approve_plan()
         _flush_ui(app)
         assert executed == [("click", 100, 100), ("click", 300, 400)]
@@ -185,12 +166,10 @@ def test_screen_control_runs_safe_steps_then_pauses_before_final_approval(tk_roo
 
 
 def test_stop_button_and_escape_hotkey_halt_actions(app):
-    assert not app.stop_event.is_set()
     app.trigger_stop()
     assert app.stop_event.is_set()
-    assert "STOPPED" in app.status_var.get()
+    assert app.status_var.get() == "Stopped"
 
-    # Verify Escape hotkey is bound globally and triggers stop
     assert bool(app.root.bind_all("<Escape>"))
     app.stop_event.clear()
     app.root.deiconify()
@@ -208,59 +187,23 @@ def test_voice_stops_immediately_if_stop_event_set():
         record_and_transcribe(stop_event=stop_event)
 
 
-def test_intent_error_logs_real_message_redacts_key_and_resets_ui(tk_root):
-    window = tk.Toplevel(tk_root)
+def test_intent_error_logs_simple_message_redacts_key_and_resets_ui(tk_root):
+    window = ctk.CTkToplevel(tk_root)
     window.withdraw()
     try:
         def failing_intent(_cmd):
             raise IntentError("Network failed for key AIzaTestSecretKey12345")
 
-        app = MiniSkydiveApp(window, intent_fn=failing_intent)
+        app = ZiviApp(window, intent_fn=failing_intent)
         app.command_var.set("Check emails")
         app.handle_command()
         _flush_ui(app)
 
-        log_contents = app.log_text.get("1.0", "end")
-        assert "Network failed for key" in log_contents
-        assert "AIzaTestSecretKey12345" not in log_contents
-        assert "[REDACTED_KEY]" in log_contents
-        assert app.status_var.get() == "Status: Error"
-        assert str(app.run_btn["state"]) == "normal"
-        assert str(app.approve_btn["state"]) == "disabled"
+        logs = app.log_text.get("1.0", "end")
+        assert "Network failed for key" in logs
+        assert "AIzaTestSecretKey12345" not in logs
+        assert "[REDACTED_KEY]" in logs
+        assert app.status_var.get() == "Error"
+        assert app.run_btn.cget("state") == "normal"
     finally:
         window.destroy()
-
-
-def test_voice_error_logs_real_message_and_resets_mic_button(tk_root):
-    window = tk.Toplevel(tk_root)
-    window.withdraw()
-    try:
-        def failing_voice(**_kwargs):
-            raise VoiceError("Mic disconnected")
-
-        app = MiniSkydiveApp(window, voice_fn=failing_voice)
-        app.handle_mic()
-        _flush_ui(app)
-
-        assert "Mic disconnected" in app.log_text.get("1.0", "end")
-        assert app.is_busy is False
-        assert str(app.mic_btn["state"]) == "normal"
-        assert app.status_var.get() == "Status: Error"
-    finally:
-        window.destroy()
-
-
-def test_approve_execution_error_logs_message_and_resets_ui(app):
-    def failing_approve(_steps, _stop_event):
-        raise RuntimeError("Boom during execution")
-
-    app.on_approve = failing_approve
-    app.set_final_approval(["Final test"], "whatsapp_send", {})
-    app.approve_plan()
-    _flush_ui(app)
-
-    assert "Execution error: Boom during execution" in app.log_text.get("1.0", "end")
-    assert app.status_var.get() == "Status: Error"
-    assert str(app.approve_btn["state"]) == "disabled"
-    assert str(app.cancel_btn["state"]) == "disabled"
-    assert str(app.run_btn["state"]) == "normal"

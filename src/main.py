@@ -1,12 +1,12 @@
-"""Entry point for Mini Skydive Desktop UI."""
+"""Entry point for Zivi Voice Assistant."""
 
-import tkinter as tk
-from src.ui import MiniSkydiveApp
+import customtkinter as ctk
+from src.ui import ZiviApp
 
 
 def main() -> None:
-    root = tk.Tk()
-    MiniSkydiveApp(root)
+    root = ctk.CTk()
+    ZiviApp(root)
     root.mainloop()
 
 

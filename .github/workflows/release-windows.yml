@@ -1,0 +1,61 @@
+name: Build & Release Zivi (Windows)
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
+
+      - name: Run unit tests
+        run: pytest -v
+
+      - name: Build Zivi.exe
+        run: python build_exe.py
+
+      - name: Package Zivi-Windows.zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release_pkg | Out-Null
+          Copy-Item dist/Zivi.exe release_pkg/Zivi.exe
+          Copy-Item .env.example release_pkg/.env.example
+          Copy-Item README.md release_pkg/README.md
+          Compress-Archive -Path release_pkg/* -DestinationPath Zivi-Windows.zip -Force
+
+      - name: Upload downloadable build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Zivi-Windows
+          path: |
+            dist/Zivi.exe
+            Zivi-Windows.zip
+
+      - name: Publish GitHub Release (live download link)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest' }}
+          name: ${{ startsWith(github.ref, 'refs/tags/') && format('Zivi {0}', github.ref_name) || 'Zivi Latest Windows Build' }}
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/') }}
+          files: |
+            dist/Zivi.exe
+            Zivi-Windows.zip

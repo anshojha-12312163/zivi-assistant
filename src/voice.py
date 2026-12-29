@@ -4,8 +4,9 @@ Note on privacy: When you press the Mic button, the recorded audio clip
 is sent to Google's Speech Recognition service to convert speech to text.
 """
 
+import re
 import threading
-from typing import Optional
+from typing import Optional, Tuple
 
 import numpy as np
 import sounddevice as sd
@@ -22,6 +23,23 @@ SUPPORTED_LANGUAGES = {
 
 class VoiceError(Exception):
     """Raised when microphone recording or speech recognition fails."""
+
+
+_WAKE_WORD_PATTERN = re.compile(r"^\s*(?:hey\s+zivi|he\s+zivi|hi\s+zivi|zivi)[,:\s]*(.*)$", re.IGNORECASE)
+
+
+def extract_after_wake_word(text: str, wake_word_enabled: bool = False) -> Tuple[bool, str]:
+    """Check optional 'Hey Zivi' wake word (off by default).
+
+    Returns (triggered, clean_command).
+    """
+    clean = text.strip()
+    if not wake_word_enabled:
+        return True, clean
+    match = _WAKE_WORD_PATTERN.match(clean)
+    if not match:
+        return False, ""
+    return True, match.group(1).strip()
 
 
 def record_and_transcribe(

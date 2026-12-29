@@ -1,13 +1,13 @@
-"""Shared pytest fixtures for Mini Skydive."""
+"""Shared pytest fixtures for Zivi Voice Assistant."""
 
-import tkinter as tk
+import customtkinter as ctk
 import pytest
 
 
 @pytest.fixture(scope="session")
 def tk_root():
-    """Create one hidden Tkinter root for the entire pytest session."""
-    root = tk.Tk()
+    """Create one hidden CustomTkinter root for the entire pytest session."""
+    root = ctk.CTk()
     root.withdraw()
     yield root
     root.destroy()

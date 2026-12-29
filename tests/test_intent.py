@@ -2,11 +2,17 @@
 
 import json
 from types import SimpleNamespace
-import tkinter as tk
+import customtkinter as ctk
 import pytest
 
-from src.intent import CommandIntent, IntentError, parse_intent
-from src.ui import MiniSkydiveApp
+from src.intent import (
+    CommandIntent,
+    IntentError,
+    is_approval_phrase,
+    is_cancel_phrase,
+    parse_intent,
+)
+from src.ui import ZiviApp
 
 
 class FakeModels:
@@ -78,10 +84,10 @@ def test_parse_intent_missing_api_key_raises_error(monkeypatch):
 
 
 def test_ui_applies_clarification_without_enabling_approve(tk_root):
-    window = tk.Toplevel(tk_root)
+    window = ctk.CTkToplevel(tk_root)
     window.withdraw()
     try:
-        app = MiniSkydiveApp(window)
+        app = ZiviApp(window)
         app._handle_parsed_intent(
             CommandIntent(
                 action="clarify",
@@ -89,8 +95,16 @@ def test_ui_applies_clarification_without_enabling_approve(tk_root):
                 clarification_question="Kisko message bhejna hai?",
             )
         )
-        assert str(app.approve_btn["state"]) == "disabled"
+        assert app.approve_btn.cget("state") == "disabled"
         assert "Needs Clarification" in app.status_var.get()
         assert "Kisko message bhejna hai?" in app.plan_text.get("1.0", "end")
     finally:
         window.destroy()
+
+
+def test_approval_and_cancel_phrases():
+    assert is_approval_phrase("haan bhejo") is True
+    assert is_approval_phrase("हाँ भेजो") is True
+    assert is_approval_phrase("yes send") is True
+    assert is_cancel_phrase("nahi") is True
+    assert is_cancel_phrase("mat bhejo") is True

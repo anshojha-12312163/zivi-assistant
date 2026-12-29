@@ -1,17 +1,24 @@
-# Mini Skydive — Windows Desktop AI Assistant
+# Zivi — Windows PC General AI Agent
 
-A safe, human-in-the-loop desktop AI assistant for Windows that understands **Hindi, Punjabi, English, or mixed (Hinglish)** commands by voice or text, plans steps, and acts **only after your explicit approval**.
+A safe, human-in-the-loop Windows desktop AI agent that understands **Hindi, Punjabi, English, or mixed (Hinglish)** commands by voice or text, routes fast local actions immediately, and uses a **Windows UI Automation (`pywinauto`) first, Gemini Vision fallback** loop for general PC tasks.
+
+---
+
+## Live Download (Windows `.exe`)
+- Download the latest pre-built Windows package (`Zivi.exe` / `Zivi-Windows.zip`) directly from **[GitHub Releases](https://github.com/anshojha-12312163/zivi-assistant/releases)**.
+- Place a `.env` file next to `Zivi.exe` (copied from `.env.example`) with your `GEMINI_API_KEY`.
 
 ---
 
 ## Features
-1. **Desktop UI & Voice (`src/ui.py`, `src/voice.py`)**: Command box, Mic button (`en-IN`, `hi-IN`, `pa-IN` — starts immediately, no Plan button), Final Approval preview, **Approve / Cancel / STOP (Esc)** buttons, and timestamped Activity Log.
-2. **Command Understanding (`src/intent.py`)**: Uses Gemini (`gemini-2.5-flash` via `google-genai`) to convert natural language into structured JSON intents and asks clarifying questions if contact, file, or target is unclear.
-3. **WhatsApp Helper (`src/whatsapp.py`)**: Safe phase looks up exact contact in `data/contacts.json` and opens WhatsApp Desktop with pre-filled text; asks **ONE final approval** showing recipient & message, and verifies the **WhatsApp window is active** before pressing Enter.
-4. **Email Helper (`src/email_helper.py`)**: Safe auto-run reads recent Gmail via IMAP + App Password, sorts into `job` / `important` / `other`, and saves reply drafts locally in `data/drafts/` (never auto-sends).
-5. **Job Helper (`src/job_helper.py`)**: Safe auto-run compares job alerts against your local PDF resume (`pypdf`), gives a match score with honest reasons, and drafts a cover letter without inventing experience.
-6. **Screen Control (`src/screen_control.py`)**: Safe steps (opening apps/sites, navigating, searching, reading, filling drafts) run automatically while verifying each step on screen; **pauses for ONE final approval** before any send/post/submit/apply/delete/install/settings (or uncertain) button, and pauses for manual completion of payments/passwords/OTPs/CAPTCHAs. Maximum **15 steps** per task.
-7. **Approval Queue (`src/approval_queue.py`)**: Saves pending email/job actions to `data/queue.json` so you can Approve or Reject them later.
+1. **Command Router (`src/router.py`)**: Fast direct local actions (`open ...`, volume/media controls) run immediately without calling Gemini; general tasks route to the General Agent.
+2. **General PC Agent (`src/agent.py`, `src/uia_control.py`, `src/pc_tools.py`)**:
+   - Loop: `understand goal -> make a plan -> do one step -> check result -> continue until done`.
+   - Uses **Windows UI Automation (`pywinauto`)** first to inspect windows, click buttons, and type into text boxes; uses Gemini Vision screenshots **only** if UIA fails.
+   - Tools: open/close/switch apps, click, type, shortcuts, scroll, browser navigation, file search/create/move/rename/delete (scoped safely), volume and media controls.
+   - Retries **one** alternative way on failure, never claims success without checking, and remembers context for follow-ups (`usme`, `isko`, `that file`).
+3. **Desktop UI & Voice (`src/ui.py`, `src/voice.py`)**: Modern dark UI with quick action chips, Mic button (`en-IN`, `hi-IN`, `pa-IN`), Final Approval preview, **Approve / Cancel / STOP (Esc)** buttons, and timestamped Activity Log.
+4. **WhatsApp, Email & Job Helpers (`src/whatsapp.py`, `src/email_helper.py`, `src/job_helper.py`)**: Drafts and prepares actions safely and pauses for **one** final approval before sending.
 
 ---
 
